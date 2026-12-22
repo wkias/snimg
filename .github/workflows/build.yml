@@ -20,18 +20,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup OpenSSL via vcpkg
-        uses: lukka/run-vcpkg@v11
-        with:
-          vcpkgGitCommitId: 'b1b19307e2d2ec1eefbdb7ea069de7d4bcd31f01'
-          vcpkgArguments: 'openssl:x64-windows'
+      - name: Install OpenSSL
+        run: choco install openssl -y
 
       - name: Configure CMake
         run: |
           cmake -S . -B build `
             -A x64 `
-            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
-            -DOPENSSL_ROOT_DIR="$env:VCPKG_ROOT/installed/x64-windows"
+            -DOPENSSL_ROOT_DIR="C:/Program Files/OpenSSL-Win64"
 
       - name: Build Release
         run: cmake --build build --config Release
@@ -41,7 +37,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist
           Copy-Item "build/Release/*.exe" -Destination "dist/"
-          Copy-Item "$env:VCPKG_ROOT/installed/x64-windows/bin/*.dll" -Destination "dist/"
+          Copy-Item "C:/Program Files/OpenSSL-Win64/bin/*.dll" -Destination "dist/"
           Compress-Archive -Path dist/* -DestinationPath snimg-windows-x64.zip
 
       - name: Upload Windows Artifact
