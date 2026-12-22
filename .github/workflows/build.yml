@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install OpenSSL
-        run: choco install openssl -y
+        run: choco install openssl --version=3.1.1 -y
 
       - name: Configure CMake
         run: |
