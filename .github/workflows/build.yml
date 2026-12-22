@@ -1,0 +1,101 @@
+name: Build and Release snimg
+
+on:
+  push:
+    branches: [ main, master ]
+    tags:
+      - 'v*' # 推送以 v 开头的标签（如 v1.0.0）时自动发布 Release
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch: # 支持在 Actions 页面手动触发
+
+permissions:
+  contents: write # 授予创建 GitHub Release 和上传附件的权限
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup OpenSSL via vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: 'b1b19307e2d2ec1eefbdb7ea069de7d4bcd31f01'
+          vcpkgArguments: 'openssl:x64-windows'
+
+      - name: Configure CMake
+        run: |
+          cmake -S . -B build `
+            -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DOPENSSL_ROOT_DIR="$env:VCPKG_ROOT/installed/x64-windows"
+
+      - name: Build Release
+        run: cmake --build build --config Release
+
+      - name: Package executable and DLLs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist
+          Copy-Item "build/Release/*.exe" -Destination "dist/"
+          Copy-Item "$env:VCPKG_ROOT/installed/x64-windows/bin/*.dll" -Destination "dist/"
+          Compress-Archive -Path dist/* -DestinationPath snimg-windows-x64.zip
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: snimg-windows-x64
+          path: snimg-windows-x64.zip
+
+  build-linux:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install OpenSSL development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libssl-dev zip
+
+      - name: Configure and Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+      - name: Package Linux binary
+        run: |
+          mkdir -p dist
+          find build -maxdepth 2 -type f -executable -name "snimg" -exec cp {} dist/ \;
+          chmod +x dist/snimg
+          tar -czvf snimg-linux-x64.tar.gz -C dist .
+
+      - name: Upload Linux Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: snimg-linux-x64
+          path: snimg-linux-x64.tar.gz
+
+  release:
+    needs: [build-windows, build-linux] # 等待双端编译完成后执行
+    if: startsWith(github.ref, 'refs/tags/v') # 仅在推送 v* 标签时触发发布
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true # 自动生成更新日志
+          files: |
+            release-assets/snimg-windows-x64.zip
+            release-assets/snimg-linux-x64.tar.gz
